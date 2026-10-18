@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Email Management &amp; Response Agent</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+</head>
+<body>
+  <header class="site-header">
+    <h1>Email Management &amp; Response Agent</h1>
+    <p class="subtitle">Paste an email, analyze it, and review a suggested reply.</p>
+  </header>
+
+  <main class="container">
+    <p class="demo-banner">
+      Choose an AI provider and analyze. Automatic tries Groq first, then the local Ollama model, and falls back to labeled demo data.
+    </p>
+
+    <section class="card">
+      <label class="card-title" for="emailInput">Paste your email</label>
+      <textarea
+        id="emailInput"
+        class="text-area"
+        rows="10"
+        placeholder="Paste the email you received here..."
+      ></textarea>
+      <p id="inputError" class="error-message" role="alert" hidden></p>
+      <div class="provider-row">
+        <label class="provider-label" for="providerSelect">AI provider</label>
+        <select id="providerSelect" class="provider-select">
+          <option value="auto">Automatic (Recommended)</option>
+          <option value="groq">Groq</option>
+          <option value="ollama">Ollama (Local)</option>
+        </select>
+      </div>
+      <div class="button-row">
+        <button id="analyzeBtn" class="btn btn-primary" type="button">Analyze Email</button>
+        <button id="clearBtn" class="btn btn-secondary" type="button">Clear</button>
+      </div>
+    </section>
+
+    <section id="results" class="results" hidden>
+      <article class="card">
+        <h2 class="card-title">Email Category</h2>
+        <p id="categoryText" class="result-text">&mdash;</p>
+      </article>
+
+      <article class="card">
+        <h2 class="card-title">Email Summary</h2>
+        <p id="summaryText" class="result-text">&mdash;</p>
+      </article>
+
+      <article class="card">
+        <h2 class="card-title">
+          Suggested Reply <span class="hint">(you can edit this text)</span>
+        </h2>
+        <textarea id="replyText" class="text-area" rows="10"></textarea>
+      </article>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>College mini-project &middot; Flask + HTML + CSS + JavaScript &middot; No emails are sent automatically.</p>
+  </footer>
+
+  <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+</body>
+</html>
