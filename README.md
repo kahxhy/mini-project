@@ -1,166 +1,189 @@
-# Email Management & Response Agent
+# SmartMail AI
 
-A college mini-project built with **Python (Flask)**, **HTML**, **CSS**, and **JavaScript**.
-The user pastes an email, clicks **Analyze Email**, and sees an Email Category, an Email
-Summary, and an editable Suggested Reply.
+A Flask-based email assistant that analyzes pasted emails, generates editable
+replies, checks meeting conflicts, manages a calendar, and suggests alternative
+meeting times. It supports local accounts with isolated per-user calendars and a
+shared Dark/Light theme across the landing page, auth pages, and assistant.
 
-> **Stage 2 status:** Real AI analysis is connected with a two-provider fallback chain:
-> **Groq (cloud, free tier)** first, then **Ollama (local, unlimited)** if Groq is
-> unavailable, and clearly labeled demo data only if both fail. No emails are ever
-> sent automatically by this application.
+> **No email is ever sent automatically.** The generated reply is always shown
+> for review and editing first.
+
+## Features
+
+- Email category, summary, and editable suggested reply.
+- Provider dropdown: **Automatic**, **Groq**, or **Ollama (Local)**.
+- Calendar event creation, listing, editing, and deletion.
+- Conflict detection and ranked alternative meeting suggestions.
+- Registration, login, logout, hashed passwords, and seven-day sessions.
+- CSRF protection for forms and JSON mutations.
+- Per-user calendar isolation; new events belong only to the signed-in user.
+- Persistent Dark/Light theme using the shared key `smartmail-theme`.
+- Legacy unowned calendar events remain preserved but are not exposed to new
+  accounts.
 
 ## How analysis works
 
-The page has an **AI provider dropdown** (top of the input card). The choice is
-saved in your browser and sent with every analysis - no `.env` edit or Flask
-restart needed. The server validates it and never trusts the browser blindly.
+The provider choice is stored in the browser and sent with each request. The
+server validates it and never trusts the browser blindly.
 
 | Mode | Behaviour |
 |---|---|
-| Automatic (default) | Groq first -> Ollama if Groq fails -> demo fallback. |
-| Groq | Groq only. Shows a clear error instead of falling back. |
-| Ollama (Local) | Local model only. Shows a clear error instead of falling back. |
+| Automatic (default) | Groq first, then Ollama, then clearly labeled demo data. |
+| Groq | Groq only; shows an error instead of falling back. |
+| Ollama (Local) | Ollama only; shows an error instead of falling back. |
 
-Demo data is never selectable in the dropdown - it appears only as the
-automatic last-resort fallback when both AI providers are unavailable.
+All successful responses share the same JSON shape (`category`, `summary`,
+`suggested_reply`, `demo`) plus `mode` and `provider`. Demo data is never
+selectable in the dropdown.
 
-```
-POST /analyze  (email + selected provider)
-   ├─ demo          -> existing demo constants, no AI call
-   ├─ groq          -> Groq only (error if unavailable, no fallback)
-   ├─ ollama        -> Ollama only (error if unavailable, no fallback)
-   └─ auto          -> Groq -> Ollama -> demo fallback
-```
+### Long emails
 
-All responses share the same JSON shape (`category`, `summary`,
-`suggested_reply`, `demo`) plus `mode` (what you selected) and `provider` (what
-actually answered), so the interface never needs to change. The banner shows
-both, e.g. `Mode: Automatic | Answered by: Ollama (Local)`.
+- **Ollama:** sends `num_ctx` (default `16384`). If an email is still too large,
+  the app splits it into parts, extracts notes from every part, and combines them.
+- **Groq:** keeps requests within the free-tier token budget. Manual Groq mode
+  chunks large emails and waits when rate-limited; Automatic mode sends large
+  emails directly to Ollama. More than eight Groq parts produces a clear error.
+- Model-output problems are reported as such, not as "provider unavailable".
 
-## Long emails
+## Accounts and security
 
-- **Ollama:** every request now sends `num_ctx` (default `16384`), so long
-  emails are no longer silently truncated. If an email is still too big for one
-  request, the app splits it into parts, extracts notes from **every** part
-  (beginning, middle, and end), and builds the final category, summary, and
-  reply from all of them - nothing is dropped. Emails above 2,000,000 characters
-  are rejected with a clear message.
-- **Groq free tier** allows only about 8,000 tokens per minute, so requests are
-  kept under that ceiling. Emails up to `GROQ_MAX_INPUT_TOKENS` (default `6800`)
-  are sent as a single request. In **manual Groq mode**, larger emails are split
-  into parts and processed entirely on Groq - when Groq signals the per-minute
-  limit, the app waits as instructed and retries, so a long email can take a few
-  minutes (it never silently switches provider). In **Automatic mode**, large
-  emails skip Groq without a doomed API call and go straight to Ollama. Emails
-  needing more than 8 parts on Groq are refused with a clear message. All Groq
-  calls share the free-tier daily token allowance (200,000); daily-limit errors
-  are not retried.
-- Model-output problems (for example an incomplete JSON answer) are now
-  reported as a model-output issue with the missing field names, not as
-  "provider unavailable".
+- `POST /register` validates names, emails, matching passwords, and an 8-character
+  minimum password length, then stores a Werkzeug password hash.
+- Email addresses are trimmed, lowercased, and unique case-insensitively.
+- `POST /login` starts a signed session; `POST /logout` clears it.
+- Login and registration rotate the session and CSRF token.
+- Login and registration accept only local `next` paths, preventing open redirects.
+- Session cookies use `HttpOnly` and `SameSite=Lax`; permanent sessions last seven
+  days. Cookies are not marked `Secure` because local development runs on HTTP.
+- Forms include a hidden `csrf_token`; JSON mutations send `X-CSRF-Token`.
+- Unauthenticated protected requests redirect to login, while protected JSON APIs
+  return `401`. Missing or invalid CSRF tokens return `403`.
+- `SMARTMAIL_SECRET_KEY` signs sessions. Production deployments must set it and
+  serve the app over HTTPS with `SESSION_COOKIE_SECURE` enabled.
+
+## Calendar ownership
+
+The database started as an unowned single-user calendar and is migrated in place:
+
+- Migration 002 adds the `users` table and a nullable `calendar_events.user_id`
+  foreign key, plus `idx_calendar_events_user_start_end`.
+- Existing events keep `user_id = NULL`; no legacy event is assigned or deleted.
+- Authenticated reads and writes apply to the signed-in user's rows only.
+- Availability checks, conflicts, suggestions, and meeting evaluation are all
+  scoped to that user.
+
+## Routes
+
+| Method | Route | Access |
+|---|---|---|
+| GET | `/`, `/welcome` | Public landing page |
+| GET/POST | `/login` | Public |
+| GET/POST | `/register` | Public |
+| POST | `/logout` | Signed-in + CSRF |
+| GET | `/assistant` | Signed-in |
+| POST | `/analyze` | Signed-in + CSRF |
+| GET/POST | `/api/calendar/events` | Signed-in + CSRF for POST |
+| PUT/DELETE | `/api/calendar/events/<id>` | Signed-in + CSRF |
+| POST | `/api/calendar/conflicts` | Signed-in + CSRF |
+| POST | `/api/calendar/suggestions` | Signed-in + CSRF |
+
+## Theme
+
+- `static/js/theme-init.js` runs synchronously in `<head>` and sets
+  `data-theme` before paint, preventing a light flash.
+- `static/js/theme.js` handles the toggle and persists the choice as
+  `smartmail-theme`; failures fall back to Dark.
+- `static/css/theme.css` provides shared tokens and is loaded after page CSS.
+- Landing, login, registration, and assistant pages include the same toggle.
 
 ## Project structure
 
 ```
 Email management/
-├── app.py                  # Flask app: page + /analyze with the provider chain
-├── templates/
-│   └── index.html          # Main web page (structure of the interface)
-├── static/
-│   ├── css/
-│   │   └── style.css       # Modern, responsive styling
-│   └── js/
-│       └── script.js       # Button clicks, validation, server calls, banner text
-├── .env                    # Your secret GROQ_API_KEY + optional settings (never commit)
-├── .gitignore              # Keeps .env and caches out of git
-├── requirements.txt        # Python dependencies (Flask, openai, python-dotenv)
-└── README.md               # This file
+├── app.py                    # Flask routes, auth, CSRF, calendar API
+├── auth_service.py           # Account validation, hashing, authentication
+├── db.py                     # SQLite connections, schema, migrations
+├── calendar_service.py       # User-scoped event CRUD and conflicts
+├── availability_service.py   # User-scoped availability suggestions
+├── meeting_service.py        # Meeting verification and reply facts
+├── reply_generation.py       # Safe AI reply finalization
+├── templates/                # Landing, auth, assistant, shared partials
+├── static/css/               # Shared theme, assistant, landing, auth styles
+├── static/js/                # UI logic, theme persistence, CSRF fetch helper
+├── tests/                    # Unit, API, isolation, auth, theme contracts
+├── data/app.db               # Local SQLite database (created on first use)
+├── .env                      # API keys and session secret (never commit)
+├── requirements.txt
+└── README.md
 ```
 
-## Setup and run instructions
+## Setup and run
 
-1. Make sure **Python 3.8+** is installed. Check with:
+1. Check Python:
    ```
    python --version
    ```
-
-2. Install the dependencies:
+2. Install dependencies:
    ```
    pip install -r requirements.txt
    ```
-
-3. **Groq key (primary provider):** create a free key at
-   https://console.groq.com/keys (email signup, no credit card) and paste it into
-   `.env` after `GROQ_API_KEY=`. Never commit or share this file.
-
-4. **Ollama (optional but recommended backup):**
-   - Install from https://ollama.com/download (one-time).
-   - Download the model once:
-     ```
-     ollama pull qwen2.5:7b
-     ```
-   - Ollama runs in the background and is used automatically if Groq fails.
-     The first local request after idle can take up to ~2 minutes while the model
-     loads into memory; the app automatically pre-warms it at startup.
-     Prefer a lighter, faster-loading model? Set `OLLAMA_MODEL=llama3.2:3b` in `.env`.
-
-5. Start the application:
+3. Configure `.env`:
+   - Add `SMARTMAIL_SECRET_KEY=<long-random-value>`.
+   - Optionally add a free Groq key from https://console.groq.com/keys.
+   - Ollama is optional: install from https://ollama.com/download, then run
+     `ollama pull qwen2.5:7b`.
+4. Start the app:
    ```
    python app.py
    ```
+5. Open `http://127.0.0.1:5000`, create an account, and sign in.
 
-6. Open your browser at:
-   ```
-   http://127.0.0.1:5000
-   ```
-
-7. Paste an email and click **Analyze Email**. Click **Clear** to reset the page.
+The database is created and migrated lazily on the first database-backed
+request. Back up `data/app.db` before upgrading any existing installation.
 
 ## Settings in `.env`
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `GROQ_API_KEY` | *(empty)* | Free key from console.groq.com. Without it, Groq is skipped. |
-| `GROQ_MODEL` | `openai/gpt-oss-120b` | Any Groq chat model name. |
+| `SMARTMAIL_SECRET_KEY` | *(generated warning fallback)* | Required stable session-signing secret. |
+| `GROQ_API_KEY` | *(empty)* | Free Groq key; Groq is skipped without it. |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | Groq chat model. |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434/v1` | Local Ollama endpoint. |
-| `OLLAMA_MODEL` | `qwen2.5:7b` | Local model used by Ollama. |
-| `AI_PROVIDER` | `auto` | Default mode when the browser sends none. The dropdown normally controls this per request. |
-| `OLLAMA_NUM_CTX` | `16384` | Context window requested from the local model on every call. Lower it (for example `8192`) if your PC runs low on memory - long emails are then split into more parts automatically. |
-| `GROQ_MAX_INPUT_TOKENS` | `6800` | Estimated-input budget for a single Groq request (kept under the free-tier 8,000 tokens/minute). In Automatic mode, larger emails skip Groq and fall back to Ollama; in manual Groq mode they are split into parts instead. |
-| `GROQ_TPM_TOKENS` | `8000` | Your Groq free-tier tokens-per-minute limit (from the Groq dashboard). Used to size chunks and to decide when to wait and retry after a per-minute rate limit. |
-| `GROQ_OUTPUT_TOKENS` | `1024` | Maximum reply length (`max_tokens`) for Groq responses, reserved against the per-minute limit. |
+| `OLLAMA_MODEL` | `qwen2.5:7b` | Local model name. |
+| `AI_PROVIDER` | `auto` | Default provider when the browser sends none. |
+| `OLLAMA_NUM_CTX` | `16384` | Requested local context window. |
+| `GROQ_MAX_INPUT_TOKENS` | `6800` | Single-request Groq input budget. |
+| `GROQ_TPM_TOKENS` | `8000` | Groq free-tier per-minute limit used for chunk sizing. |
+| `GROQ_OUTPUT_TOKENS` | `1024` | Maximum Groq reply tokens. |
 
-`.env` is re-read automatically: when you save a change (for example, adding or
-restoring `GROQ_API_KEY`), the **next Analyze Email click uses the new values -
-no Flask restart needed**. The terminal log shows a "Configuration loaded" line
-with a boolean stating whether the Groq key is configured - the key itself is
-never logged.
+`.env` is re-read on each analysis request. The Groq key is never logged.
 
-## Testing checklist
+## Testing
 
-- Page loads at `http://127.0.0.1:5000`; the dropdown shows "Automatic (Recommended)"
-- Empty textarea: validation message still appears
-- **Automatic** + working key: banner shows `Mode: Automatic | Answered by: Groq`
-- **Automatic** with the key removed: banner shows `Answered by: Ollama (Local)`
-- **Automatic** with key removed and Ollama stopped: `Answered by: Demo` notice
-- **Groq** mode with the key removed: red error, no fallback to another provider
-- **Ollama** mode with Ollama stopped: red error, no fallback to another provider
-- Your dropdown choice survives a page reload; **Clear** resets input/results but keeps the mode
-- The suggested reply can still be edited directly in its textarea
-- A 30,000-character email analyzed with **Ollama** returns a category, summary, and reply
-- A very long email runs through the chunked path (terminal shows "split into N parts") and details from the beginning, middle, and end all appear in the results
-- Manual **Groq** with a very long email is processed in parts (terminal shows "chunked processing with N parts"); it may pause between parts to respect the free-tier per-minute limit and never falls back to another provider
-- An email needing more than 8 Groq parts shows a clear error suggesting Ollama or Automatic mode
-- Manual **Ollama** works even with no `GROQ_API_KEY` configured
+Run the complete suite:
 
-## Current limitations (by design)
+```
+python -m unittest discover -s tests -v
+```
 
-- No database yet (SQLite is planned) - analyzed emails are not stored.
-- No automatic email sending, ever.
-- Free cloud tiers have rate limits; per-minute limits are waited out, the Ollama fallback covers outages, and the free-tier daily token cap (200,000) still applies to heavy Groq use.
+The tests cover the provider pipeline, long-email chunking, reply safety,
+calendar services and APIs, schema migration, auth/session/CSRF behavior,
+per-user isolation, theme contracts, and frontend API wiring.
 
-## Planned next steps
+## Manual verification
 
-1. Add an SQLite database to store analyzed emails.
-2. Add email history and search.
-3. Add option to export the edited reply.
+- Landing, login, registration, and assistant pages load in both themes.
+- Theme choice survives reload and is shared across pages.
+- Registration signs in; logout requires POST and returns to landing.
+- Another account cannot read, edit, or delete someone else's events.
+- Calendar conflicts and suggestions use only the signed-in user's events.
+- Protected API calls without a session return `401`; bad CSRF returns `403`.
+- Existing unowned events remain in SQLite after migration but are not listed.
+
+## Current limitations
+
+- Analysis history is not stored; only calendar events are persisted.
+- The app does not send email.
+- Free Groq tiers are rate-limited; Ollama provides the local fallback.
+- The development server and HTTP cookies are intended for local use, not
+  production deployment without HTTPS and secure-cookie configuration.

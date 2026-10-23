@@ -1,0 +1,28 @@
+{% extends "_auth_base.html" %}
+{% block title %}Sign In — SmartMail AI{% endblock %}
+{% block eyebrow %}Welcome back{% endblock %}
+{% block heading %}Sign in to SmartMail{% endblock %}
+{% block subtitle %}Access your email assistant, calendar, and availability tools.{% endblock %}
+
+{% block form %}
+<form class="auth-form" method="post" action="{{ url_for('login') }}" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+  <input type="hidden" name="next" value="{{ next_url }}" />
+
+  <div class="auth-field">
+    <label for="email">Email address</label>
+    <input id="email" name="email" type="email" value="{{ email }}" autocomplete="email" placeholder="you@example.com" required autofocus />
+  </div>
+
+  <div class="auth-field">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required />
+  </div>
+
+  <button class="auth-submit" type="submit">Sign In</button>
+</form>
+{% endblock %}
+
+{% block switch %}
+  New to SmartMail? <a href="{{ url_for('register', next=next_url) }}">Create an account</a>
+{% endblock %}

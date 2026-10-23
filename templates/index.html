@@ -3,67 +3,387 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="csrf-token" content="{{ csrf_token }}" />
+  <script src="{{ url_for('static', filename='js/theme-init.js') }}"></script>
   <title>Email Management &amp; Response Agent</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}" />
 </head>
 <body>
-  <header class="site-header">
-    <h1>Email Management &amp; Response Agent</h1>
-    <p class="subtitle">Paste an email, analyze it, and review a suggested reply.</p>
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 7 9 6 9-6"></path></svg>
+      </span>
+      <span class="brand-name">SmartMail</span>
+    </div>
+
+    <nav class="side-nav" aria-label="Sections">
+      <button id="navEmail" class="nav-item active" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 7 9 6 9-6"></path></svg>
+        Email Assistant
+      </button>
+      <button id="navCalendar" class="nav-item" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M8 3v4M16 3v4M3 11h18"></path></svg>
+        Calendar
+      </button>
+      <button id="navAvailability" class="nav-item" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"></rect><path d="M8 3v4M16 3v4M3 11h18"></path><path d="m9 16 2 2 4-4"></path></svg>
+        Availability Checker
+      </button>
+    </nav>
+
+    <div class="sidebar-footer">
+      <p class="sidebar-note">This assistant generates suggested replies only. Emails are not sent automatically.</p>
+      <p class="sidebar-status">Local SQLite database</p>
+    </div>
+  </aside>
+
+  <header class="topbar">
+    <h1 id="pageTitle">Email Assistant</h1>
+    <div class="topbar-actions">
+      <p class="demo-banner">Choose an AI provider and analyze. Automatic tries Groq first, then the local Ollama model, and falls back to labeled demo data.</p>
+      {% include "_theme_toggle.html" %}
+      <span class="user-chip" title="{{ current_user.email }}">{{ current_user.full_name }}</span>
+      <form class="logout-form" method="post" action="{{ url_for('logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+        <button class="btn btn-secondary btn-small" type="submit">Sign Out</button>
+      </form>
+    </div>
   </header>
 
-  <main class="container">
-    <p class="demo-banner">
-      Choose an AI provider and analyze. Automatic tries Groq first, then the local Ollama model, and falls back to labeled demo data.
-    </p>
+  <main class="content">
+    <!-- Email Assistant (default) -->
+    <section id="panelEmail" class="panel">
+      <div class="email-layout">
+        <article class="card">
+          <h2 class="card-title">Email Analyzer</h2>
 
-    <section class="card">
-      <label class="card-title" for="emailInput">Paste your email</label>
-      <textarea
-        id="emailInput"
-        class="text-area"
-        rows="10"
-        placeholder="Paste the email you received here..."
-      ></textarea>
-      <p id="inputError" class="error-message" role="alert" hidden></p>
-      <div class="provider-row">
-        <label class="provider-label" for="providerSelect">AI provider</label>
-        <select id="providerSelect" class="provider-select">
-          <option value="auto">Automatic (Recommended)</option>
-          <option value="groq">Groq</option>
-          <option value="ollama">Ollama (Local)</option>
-        </select>
-      </div>
-      <div class="button-row">
-        <button id="analyzeBtn" class="btn btn-primary" type="button">Analyze Email</button>
-        <button id="clearBtn" class="btn btn-secondary" type="button">Clear</button>
+          <div class="field">
+            <label class="field-label" for="providerSelect">Model Engine</label>
+            <select id="providerSelect" class="select">
+              <option value="auto">Automatic (Recommended)</option>
+              <option value="groq">Groq</option>
+              <option value="ollama">Ollama (Local)</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <div class="field-label-row">
+              <label class="field-label" for="emailInput">Email Content</label>
+              <span id="charCount" class="char-count">0 chars</span>
+            </div>
+            <textarea
+              id="emailInput"
+              class="text-area"
+              rows="9"
+              placeholder="Paste the email you want to analyze..."
+            ></textarea>
+          </div>
+
+          <p id="inputError" class="error-message" role="alert" hidden></p>
+
+          <div class="field">
+            <span class="field-label">Quick Sample Snippets</span>
+            <div class="sample-grid">
+              <button class="sample-card" type="button" data-sample="meeting">
+                <strong>Q3 Strategy Alignment Meeting</strong>
+                <span>Meeting Request - Discuss roadmap and headcount next week...</span>
+              </button>
+              <button class="sample-card" type="button" data-sample="urgent">
+                <strong>Production API Gateway Timeout</strong>
+                <span>Urgent - High error rate detected in the eu-west-1 region...</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="button-row">
+            <button id="analyzeBtn" class="btn btn-primary" type="button">Analyze Email</button>
+            <button id="clearBtn" class="btn btn-secondary" type="button">Clear</button>
+          </div>
+        </article>
+
+        <div class="email-results-column">
+          <article id="emailEmptyState" class="card empty-state">
+            <h3>Awaiting Email Input</h3>
+            <p>Paste an email on the left or select a quick sample snippet to generate an executive summary and a suggested reply.</p>
+          </article>
+
+          <section id="results" class="results" hidden>
+            <div class="results-header">
+              <span id="categoryText" class="badge badge-primary">&mdash;</span>
+            </div>
+
+            <article class="card">
+              <h3 class="card-title">Executive Summary</h3>
+              <p id="summaryText" class="result-text">&mdash;</p>
+            </article>
+
+            <article id="meetingCard" class="card meeting-card" hidden>
+              <div class="reply-header">
+                <h3 class="card-title">Meeting &amp; Calendar Check</h3>
+                <span id="meetingStatus" class="badge badge-plain">Not checked</span>
+              </div>
+              <div id="meetingDetails" class="meeting-details"></div>
+              <div id="meetingConflicts" class="meeting-section" hidden>
+                <h4 class="meeting-subtitle">Conflicting events</h4>
+                <ul id="meetingConflictList" class="conflict-list"></ul>
+              </div>
+              <div id="meetingAlternatives" class="meeting-section" hidden>
+                <h4 class="meeting-subtitle">Free alternative times</h4>
+                <div id="meetingSuggestionList" class="suggestion-list"></div>
+              </div>
+              <p id="meetingDisclaimer" class="info-line" hidden></p>
+            </article>
+
+            <article class="card">
+              <div class="reply-header">
+                <h3 class="card-title">Suggested Reply <span class="hint">(you can edit this text)</span></h3>
+                <button id="copyReplyBtn" class="btn btn-chip" type="button">Copy Reply</button>
+              </div>
+              <textarea id="replyText" class="text-area" rows="9"></textarea>
+            </article>
+          </section>
+        </div>
       </div>
     </section>
 
-    <section id="results" class="results" hidden>
-      <article class="card">
-        <h2 class="card-title">Email Category</h2>
-        <p id="categoryText" class="result-text">&mdash;</p>
-      </article>
+    <!-- Calendar -->
+    <section id="panelCalendar" class="panel" hidden>
+      <header class="panel-head">
+        <h2 class="panel-title">Calendar Management</h2>
+        <p class="panel-subtitle">Organize, review, and adjust your scheduled events, classes, and appointments.</p>
+      </header>
 
-      <article class="card">
-        <h2 class="card-title">Email Summary</h2>
-        <p id="summaryText" class="result-text">&mdash;</p>
-      </article>
+      <div class="toolbar">
+        <label class="toolbar-tz">
+          <span>Timezone</span>
+          <select id="timezoneSelect" class="select select-inline">
+            <option value="330" selected>India Standard Time (UTC+05:30)</option>
+            <option value="0">Coordinated Universal Time (UTC)</option>
+            <option value="-300">Eastern Standard Time (UTC-05:00)</option>
+            <option value="-480">Pacific Standard Time (UTC-08:00)</option>
+          </select>
+        </label>
+        <button id="addEventBtn" class="btn btn-primary" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" class="btn-icon"><path d="M12 5v14M5 12h14"></path></svg>
+          Add Event
+        </button>
+      </div>
 
-      <article class="card">
-        <h2 class="card-title">
-          Suggested Reply <span class="hint">(you can edit this text)</span>
-        </h2>
-        <textarea id="replyText" class="text-area" rows="10"></textarea>
+      <p class="tz-note">Fixed UTC offsets are used. Daylight saving time is not automatically adjusted.</p>
+
+      <div class="filter-grid">
+        <input id="filterSearch" class="input" type="text" placeholder="Search by title or location..." />
+        <input id="filterDate" class="input" type="date" />
+        <select id="filterType" class="select">
+          <option value="">All Event Types</option>
+          <option value="class">Class</option>
+          <option value="meeting">Meeting</option>
+          <option value="exam">Exam</option>
+          <option value="appointment">Appointment</option>
+          <option value="personal">Personal</option>
+          <option value="other">Other</option>
+        </select>
+        <select id="filterStatus" class="select">
+          <option value="">All Statuses</option>
+          <option value="confirmed">Confirmed</option>
+          <option value="tentative">Tentative</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+        <button id="filterResetBtn" class="btn btn-secondary" type="button">Reset Filters</button>
+      </div>
+
+      <article class="card table-card">
+        <div class="table-head">
+          <h3 class="card-title">Events</h3>
+          <span id="eventCountLabel" class="count-label">Showing 0 of 0 events</span>
+        </div>
+        <div class="table-scroll">
+          <table class="event-table">
+            <thead>
+              <tr>
+                <th>Title</th>
+                <th>Date &amp; Time</th>
+                <th>Type</th>
+                <th>Status</th>
+                <th>Location</th>
+                <th class="th-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="eventTableBody"></tbody>
+          </table>
+        </div>
+        <div id="calendarEmptyState" class="empty-state" hidden>
+          <h3>No events found</h3>
+          <p>Add your first event to get started.</p>
+        </div>
       </article>
+    </section>
+
+    <!-- Availability Checker -->
+    <section id="panelAvailability" class="panel" hidden>
+      <header class="panel-head">
+        <h2 class="panel-title">Availability Checker</h2>
+        <p class="panel-subtitle">Verify a proposed meeting time against your local SQLite calendar database for conflicts.</p>
+      </header>
+
+      <div class="availability-layout">
+        <article class="card">
+          <h3 class="card-title">Meeting Parameters</h3>
+          <div class="availability-badges">
+            <span id="availTimezoneLabel" class="badge badge-teal">Active Timezone: IST (UTC+05:30)</span>
+          </div>
+          <p class="tz-note">Fixed UTC offsets are used. Daylight saving time is not automatically adjusted.</p>
+
+          <form id="availabilityForm" class="stack" novalidate>
+            <div class="field">
+              <label class="field-label" for="availDate">Requested Date</label>
+              <input id="availDate" class="input" type="date" required />
+            </div>
+            <div class="field">
+              <label class="field-label" for="availTime">Start Time</label>
+              <input id="availTime" class="input" type="time" required />
+            </div>
+            <div class="field">
+              <label class="field-label" for="availDuration">Meeting Duration</label>
+              <select id="availDuration" class="select">
+                <option value="15">15 Minutes</option>
+                <option value="30" selected>30 Minutes</option>
+                <option value="45">45 Minutes</option>
+                <option value="60">60 Minutes</option>
+                <option value="90">90 Minutes</option>
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="availSubject">Meeting Subject (optional)</label>
+              <input id="availSubject" class="input" type="text" placeholder="e.g., Q2 Sync with Engineering Lead" />
+            </div>
+            <p id="availFormError" class="error-message" role="alert" hidden></p>
+            <button id="checkAvailabilityBtn" class="btn btn-primary btn-block" type="submit">Check Availability</button>
+          </form>
+
+          <p class="info-line">Availability checks only consider events stored in this application's database, not external calendars.</p>
+        </article>
+
+        <div class="availability-results">
+          <article id="availStateEmpty" class="card empty-state">
+            <h3>Ready to Check Time Slots</h3>
+            <p>Enter a proposed date, start time, and duration, then run the check to see whether your local calendar is free.</p>
+          </article>
+
+          <article id="availStateSuccess" class="card state-card" hidden>
+            <h3>Time Slot is Available!</h3>
+            <p id="availSuccessDetail" class="result-text"></p>
+            <p id="availDisclaimer" class="info-line"></p>
+            <div class="button-row">
+              <button id="availUseBtn" class="btn btn-primary" type="button">Use This Time</button>
+              <button id="availSuccessSuggestBtn" class="btn btn-secondary" type="button">Show Alternative Times</button>
+              <button id="availModifyBtn" class="btn btn-secondary" type="button">Modify Request</button>
+            </div>
+          </article>
+
+          <article id="availStateConflict" class="card state-card" hidden>
+            <h3>Schedule Conflict Detected</h3>
+            <p>The requested time overlaps with the following event(s):</p>
+            <ul id="availConflictList" class="conflict-list"></ul>
+            <p id="availConflictDisclaimer" class="info-line"></p>
+            <div class="button-row">
+              <button id="availSuggestionBtn" class="btn btn-primary" type="button">Show Alternative Times</button>
+              <button id="availModifyBtn2" class="btn btn-secondary" type="button">Modify Request</button>
+            </div>
+          </article>
+
+          <article id="availStateAlternatives" class="card state-card" hidden>
+            <h3>Suggested Alternative Slots</h3>
+            <p id="availSuggestionMessage" class="result-text" hidden></p>
+            <div id="availSuggestionList" class="suggestion-list"></div>
+            <p id="availAlternativesDisclaimer" class="info-line"></p>
+            <div class="button-row">
+              <button id="availRescanBtn" class="btn btn-secondary" type="button">Re-scan</button>
+              <button id="availBackBtn" class="btn btn-link" type="button">Return to form</button>
+            </div>
+          </article>
+        </div>
+      </div>
     </section>
   </main>
 
-  <footer class="site-footer">
-    <p>College mini-project &middot; Flask + HTML + CSS + JavaScript &middot; No emails are sent automatically.</p>
-  </footer>
+  <div id="eventModal" class="modal-overlay" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <h2 id="modalTitle">Add New Event</h2>
+        <button id="modalCloseBtn" class="icon-btn" type="button" aria-label="Close">&times;</button>
+      </div>
 
+      <form id="eventForm" class="stack" novalidate>
+        <input id="eventId" type="hidden" />
+        <div class="field">
+          <label class="field-label" for="formTitle">Event Title *</label>
+          <input id="formTitle" class="input" type="text" placeholder="e.g., Advanced AI Lecture, Team Sync..." required />
+        </div>
+        <div class="form-grid-3">
+          <div class="field">
+            <label class="field-label" for="formDate">Date *</label>
+            <input id="formDate" class="input" type="date" required />
+          </div>
+          <div class="field">
+            <label class="field-label" for="formStart">Start Time *</label>
+            <input id="formStart" class="input" type="time" required />
+          </div>
+          <div class="field">
+            <label class="field-label" for="formEnd">End Time *</label>
+            <input id="formEnd" class="input" type="time" required />
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label class="field-label" for="formType">Event Type</label>
+            <select id="formType" class="select">
+              <option value="meeting" selected>Meeting</option>
+              <option value="class">Class</option>
+              <option value="exam">Exam</option>
+              <option value="appointment">Appointment</option>
+              <option value="personal">Personal</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="formStatus">Status</label>
+            <select id="formStatus" class="select">
+              <option value="confirmed" selected>Confirmed</option>
+              <option value="tentative">Tentative</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label class="field-label" for="formLocation">Location</label>
+          <input id="formLocation" class="input" type="text" placeholder="e.g., Hall 4B, Zoom, Room 302..." />
+        </div>
+        <div class="field">
+          <label class="field-label" for="formDescription">Description</label>
+          <textarea id="formDescription" class="text-area" rows="3" placeholder="Add notes, agendas, or preparation materials..."></textarea>
+        </div>
+
+        <p id="utcPreview" class="utc-preview"></p>
+        <p id="eventFormError" class="error-message" role="alert" hidden></p>
+
+        <div class="button-row button-row-end">
+          <button id="modalCancelBtn" class="btn btn-secondary" type="button">Cancel</button>
+          <button id="eventSaveBtn" class="btn btn-primary" type="submit">Save Event</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden>
+    <span id="toastMsg"></span>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/csrf.js') }}"></script>
   <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
 </body>
 </html>

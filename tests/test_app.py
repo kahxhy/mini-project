@@ -2,6 +2,7 @@ import logging
 import os
 import re
 import sys
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -13,6 +14,8 @@ if PROJECT_ROOT not in sys.path:
 with mock.patch.object(threading, "Thread") as _thread_patch:
     import app as app_module
 
+import support
+
 logging.disable(logging.CRITICAL)
 
 VALID_RESULT = {
@@ -20,8 +23,25 @@ VALID_RESULT = {
     "summary": "A summary of the email.",
     "suggested_reply": "A polite reply.",
 }
-DEMO_KEYS = {"category", "summary", "suggested_reply", "demo", "provider", "mode", "note"}
-RESULT_KEYS = {"category", "summary", "suggested_reply", "demo", "provider", "mode"}
+DEMO_KEYS = {
+    "category",
+    "summary",
+    "suggested_reply",
+    "demo",
+    "provider",
+    "mode",
+    "note",
+    "meeting",
+}
+RESULT_KEYS = {
+    "category",
+    "summary",
+    "suggested_reply",
+    "demo",
+    "provider",
+    "mode",
+    "meeting",
+}
 
 
 def _fake_provider(name, result, calls):
@@ -250,7 +270,18 @@ class ProviderFallbackTests(unittest.TestCase):
 
 class AnalyzeRouteTests(unittest.TestCase):
     def setUp(self):
-        self.client = app_module.app.test_client()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.db_path = os.path.join(self.tmp.name, "app.db")
+        path_patch = mock.patch.object(app_module, "CALENDAR_DB_PATH", self.db_path)
+        path_patch.start()
+        self.addCleanup(path_patch.stop)
+        init_patch = mock.patch.object(app_module, "_initialized_databases", set())
+        init_patch.start()
+        self.addCleanup(init_patch.stop)
+        self.client, self.user_id = support.authenticated_client(
+            app_module, self.db_path
+        )
 
     def test_empty_email_returns_400(self):
         response = self.client.post("/analyze", json={"email": "", "provider": "demo"})
@@ -391,7 +422,7 @@ class FrontendContractTests(unittest.TestCase):
 
     def test_script_js_uses_response_contract(self):
         for needle in (
-            'fetch("/analyze"',
+            'smartmailFetch("/analyze"',
             "data.category",
             "data.summary",
             "data.suggested_reply",

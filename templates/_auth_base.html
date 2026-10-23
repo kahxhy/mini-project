@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="csrf-token" content="{{ csrf_token }}" />
+  <script src="{{ url_for('static', filename='js/theme-init.js') }}"></script>
+  <title>{% block title %}SmartMail AI{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}" />
+</head>
+<body class="auth-body">
+  <header class="auth-header">
+    <a class="auth-brand" href="{{ url_for('welcome') }}">
+      <span class="auth-brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="m3 7 9 6 9-6"></path></svg>
+      </span>
+      <span>SmartMail AI</span>
+    </a>
+    <div class="auth-header-actions">
+      {% include "_theme_toggle.html" %}
+      <a class="auth-back-link" href="{{ url_for('welcome') }}">Back to home</a>
+    </div>
+  </header>
+
+  <main class="auth-main">
+    <section class="auth-card" aria-labelledby="authTitle">
+      <span class="auth-eyebrow">{% block eyebrow %}Secure account access{% endblock %}</span>
+      <h1 id="authTitle">{% block heading %}Welcome back{% endblock %}</h1>
+      <p class="auth-subtitle">{% block subtitle %}Sign in to continue to your email workspace.{% endblock %}</p>
+
+      {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+          <div class="auth-flashes" role="status">
+            {% for category, message in messages %}
+              <p class="auth-flash auth-flash-{{ category }}">{{ message }}</p>
+            {% endfor %}
+          </div>
+        {% endif %}
+      {% endwith %}
+
+      {% block form %}{% endblock %}
+
+      <p class="auth-switch">{% block switch %}{% endblock %}</p>
+    </section>
+  </main>
+
+  <footer class="auth-footer">SmartMail AI &copy; 2026 &middot; Suggested replies only; emails are never sent automatically.</footer>
+
+  <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
+</body>
+</html>

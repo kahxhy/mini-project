@@ -1,0 +1,143 @@
+/* Shared SmartMail theme tokens. Dark is the default so the interface stays
+   usable even when JavaScript or localStorage is unavailable. */
+
+:root {
+  color-scheme: dark;
+  --bg-primary: #0f131d;
+  --bg-secondary: #171b26;
+  --bg-tertiary: #262a35;
+  --card-background: #1c1f2a;
+  --input-background: #121824;
+  --button-background: #262a35;
+  --border-color: #313540;
+  --border-color-strong: #464554;
+
+  --text-primary: #dfe2f1;
+  --text-secondary: #b8bdd0;
+  --text-subtle: #8c93aa;
+
+  --accent: #6366f1;
+  --accent-strong: #818cf8;
+  --accent-hover: #4f46e5;
+  --accent-soft: #c0c1ff;
+  --accent-secondary: #a78bfa;
+  --accent-secondary-soft: #d0bcff;
+  --accent-gradient: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+  --on-accent: #ffffff;
+
+  --success: #2dd4bf;
+  --success-soft: #86f2e4;
+  --success-text: #5eead4;
+  --warning-bg: rgba(120, 82, 12, 0.28);
+  --warning-border: rgba(245, 191, 79, 0.38);
+  --warning-text: #fbd38d;
+  --danger: #f87171;
+  --danger-bg: rgba(248, 113, 113, 0.14);
+  --danger-border: rgba(248, 113, 113, 0.32);
+  --danger-text: #fecaca;
+
+  --focus-ring: rgba(129, 140, 248, 0.34);
+  --header-background: rgba(15, 19, 29, 0.85);
+  --topbar-background: rgba(15, 19, 29, 0.88);
+  --modal-overlay: rgba(3, 6, 15, 0.68);
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  --shadow-modal: 0 18px 42px rgba(0, 0, 0, 0.48);
+
+  --radius: 12px;
+  --radius-sm: 8px;
+  --radius-pill: 999px;
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg-primary: #faf8ff;
+  --bg-secondary: #f3f3fe;
+  --bg-tertiary: #e7e7f3;
+  --card-background: #ffffff;
+  --input-background: #ffffff;
+  --button-background: #e7e7f3;
+  --border-color: #d9dceb;
+  --border-color-strong: #c3c6d7;
+
+  --text-primary: #191b23;
+  --text-secondary: #434655;
+  --text-subtle: #62677a;
+
+  --accent: #4f46e5;
+  --accent-strong: #004ac6;
+  --accent-hover: #3730a3;
+  --accent-soft: #4338ca;
+  --accent-secondary: #7c3aed;
+  --accent-secondary-soft: #6d28d9;
+  --accent-gradient: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+  --on-accent: #ffffff;
+
+  --success: #006a61;
+  --success-soft: #86f2e4;
+  --success-text: #006a61;
+  --warning-bg: #fffbeb;
+  --warning-border: #fde68a;
+  --warning-text: #92400e;
+  --danger: #ba1a1a;
+  --danger-bg: #ffdad6;
+  --danger-border: #ffb4ab;
+  --danger-text: #93000a;
+
+  --focus-ring: rgba(79, 70, 229, 0.2);
+  --header-background: rgba(250, 248, 255, 0.86);
+  --topbar-background: rgba(250, 248, 255, 0.88);
+  --modal-overlay: rgba(25, 27, 35, 0.45);
+  --shadow: 0 1px 3px rgba(25, 27, 35, 0.08);
+  --shadow-modal: 0 18px 40px rgba(25, 27, 35, 0.22);
+}
+
+/* ------------------------------------------------------------ theme switch */
+
+.theme-toggle {
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-pill);
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+
+.theme-toggle:hover {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border-color: var(--border-color-strong);
+}
+
+.theme-toggle:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.theme-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.theme-toggle .theme-icon-moon {
+  display: none;
+}
+
+html[data-theme="light"] .theme-toggle .theme-icon-moon {
+  display: block;
+}
+
+html[data-theme="light"] .theme-toggle .theme-icon-sun {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-toggle {
+    transition: none;
+  }
+}

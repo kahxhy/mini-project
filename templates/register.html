@@ -1,0 +1,38 @@
+{% extends "_auth_base.html" %}
+{% block title %}Create Account — SmartMail AI{% endblock %}
+{% block eyebrow %}Get started{% endblock %}
+{% block heading %}Create your account{% endblock %}
+{% block subtitle %}Your calendar stays private to your account and works alongside the email assistant.{% endblock %}
+
+{% block form %}
+<form class="auth-form" method="post" action="{{ url_for('register') }}" novalidate>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
+  <input type="hidden" name="next" value="{{ next_url }}" />
+
+  <div class="auth-field">
+    <label for="full_name">Full name</label>
+    <input id="full_name" name="full_name" type="text" value="{{ full_name }}" autocomplete="name" placeholder="Your full name" maxlength="80" required autofocus />
+  </div>
+
+  <div class="auth-field">
+    <label for="email">Email address</label>
+    <input id="email" name="email" type="email" value="{{ email }}" autocomplete="email" placeholder="you@example.com" maxlength="254" required />
+  </div>
+
+  <div class="auth-field">
+    <label for="password">Password</label>
+    <input id="password" name="password" type="password" autocomplete="new-password" placeholder="At least 8 characters" minlength="8" required />
+  </div>
+
+  <div class="auth-field">
+    <label for="confirm_password">Confirm password</label>
+    <input id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" placeholder="Re-enter your password" minlength="8" required />
+  </div>
+
+  <button class="auth-submit" type="submit">Create Account</button>
+</form>
+{% endblock %}
+
+{% block switch %}
+  Already have an account? <a href="{{ url_for('login', next=next_url) }}">Sign in</a>
+{% endblock %}
