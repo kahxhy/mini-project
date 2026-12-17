@@ -3,7 +3,8 @@
 A Flask-based email assistant that analyzes pasted emails, generates editable
 replies, checks meeting conflicts, manages a calendar, and suggests alternative
 meeting times. It supports local accounts with isolated per-user calendars and a
-shared Dark/Light theme across the landing page, auth pages, and assistant.
+shared blue-on-white glass theme (light by default, optional dark mode) across
+the landing page, auth pages, and assistant.
 
 > **No email is ever sent automatically.** The generated reply is always shown
 > for review and editing first.
@@ -15,9 +16,13 @@ shared Dark/Light theme across the landing page, auth pages, and assistant.
 - Calendar event creation, listing, editing, and deletion.
 - Conflict detection and ranked alternative meeting suggestions.
 - Registration, login, logout, hashed passwords, and seven-day sessions.
+- Forgot-password flow: a one-time code resets the password without exposing the
+  current one.
 - CSRF protection for forms and JSON mutations.
 - Per-user calendar isolation; new events belong only to the signed-in user.
-- Persistent Dark/Light theme using the shared key `smartmail-theme`.
+- Persistent Light/Dark glass theme using the shared key `smartmail-theme`.
+- Level tags and numbered step pills give the assistant panels a clear visual
+  hierarchy without changing the existing workflow.
 - Legacy unowned calendar events remain preserved but are not exposed to new
   accounts.
 
@@ -51,6 +56,15 @@ selectable in the dropdown.
   minimum password length, then stores a Werkzeug password hash.
 - Email addresses are trimmed, lowercased, and unique case-insensitively.
 - `POST /login` starts a signed session; `POST /logout` clears it.
+- `POST /forgot-password` creates a six-digit reset code stored as a salted
+  PBKDF2 hash. Codes expire after ten minutes, allow five attempts, are single
+  use, and enforce a 60-second resend cooldown. Responses never reveal whether
+  an email address is registered.
+- `POST /reset-password` verifies the code, applies the eight-character password
+  rule, updates the Werkzeug hash, and consumes every outstanding code.
+- Reset codes are printed to the server terminal by default. Configure the
+  `SMTP_*` settings to email them instead; codes are never logged when SMTP is
+  active.
 - Login and registration rotate the session and CSRF token.
 - Login and registration accept only local `next` paths, preventing open redirects.
 - Session cookies use `HttpOnly` and `SameSite=Lax`; permanent sessions last seven
@@ -80,6 +94,8 @@ The database started as an unowned single-user calendar and is migrated in place
 | GET/POST | `/login` | Public |
 | GET/POST | `/register` | Public |
 | POST | `/logout` | Signed-in + CSRF |
+| GET/POST | `/forgot-password` | Public + CSRF |
+| GET/POST | `/reset-password` | Public + CSRF |
 | GET | `/assistant` | Signed-in |
 | POST | `/analyze` | Signed-in + CSRF |
 | GET/POST | `/api/calendar/events` | Signed-in + CSRF for POST |
@@ -89,20 +105,27 @@ The database started as an unowned single-user calendar and is migrated in place
 
 ## Theme
 
-- `static/js/theme-init.js` runs synchronously in `<head>` and sets
-  `data-theme` before paint, preventing a light flash.
+- `static/js/theme-init.js` runs synchronously in `<head>` and sets the light
+  `data-theme` default before paint, restoring a saved dark preference without a
+  wrong-theme flash.
 - `static/js/theme.js` handles the toggle and persists the choice as
-  `smartmail-theme`; failures fall back to Dark.
-- `static/css/theme.css` provides shared tokens and is loaded after page CSS.
+  `smartmail-theme`; storage failures fall back to light.
+- `static/css/theme.css` defines the shared light blue-glass tokens in `:root`
+  and the dark overrides in `html[data-theme="dark"]`; it is loaded after page
+  CSS. Glass fallbacks keep the UI readable when transparency or blur is
+  reduced or unsupported.
 - Landing, login, registration, and assistant pages include the same toggle.
+  Landing feature cards and the assistant panels are organized with level tags
+  and numbered steps.
 
 ## Project structure
 
 ```
 Email management/
 ├── app.py                    # Flask routes, auth, CSRF, calendar API
-├── auth_service.py           # Account validation, hashing, authentication
+├── auth_service.py           # Account validation, hashing, authentication, reset codes
 ├── db.py                     # SQLite connections, schema, migrations
+├── email_service.py          # Reset code delivery (console or SMTP)
 ├── calendar_service.py       # User-scoped event CRUD and conflicts
 ├── availability_service.py   # User-scoped availability suggestions
 ├── meeting_service.py        # Meeting verification and reply facts
@@ -138,6 +161,10 @@ Email management/
    ```
 5. Open `http://127.0.0.1:5000`, create an account, and sign in.
 
+The forgot-password flow prints its one-time code in this terminal by default.
+To email codes instead, add the `SMTP_*` settings from the table below before
+starting the app.
+
 The database is created and migrated lazily on the first database-backed
 request. Back up `data/app.db` before upgrading any existing installation.
 
@@ -146,6 +173,12 @@ request. Back up `data/app.db` before upgrading any existing installation.
 | Setting | Default | Meaning |
 |---|---|---|
 | `SMARTMAIL_SECRET_KEY` | *(generated warning fallback)* | Required stable session-signing secret. |
+| `SMTP_HOST` | *(empty)* | SMTP server; when empty, reset codes print in the terminal. |
+| `SMTP_PORT` | `587` | SMTP port. |
+| `SMTP_USERNAME` | *(empty)* | SMTP login name. |
+| `SMTP_PASSWORD` | *(empty)* | SMTP password or app password; never logged. |
+| `SMTP_FROM` | `SMTP_USERNAME` | Sender address for reset emails. |
+| `SMTP_USE_TLS` | `true` | Use STARTTLS for the SMTP connection. |
 | `GROQ_API_KEY` | *(empty)* | Free Groq key; Groq is skipped without it. |
 | `GROQ_MODEL` | `openai/gpt-oss-120b` | Groq chat model. |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434/v1` | Local Ollama endpoint. |
@@ -156,7 +189,8 @@ request. Back up `data/app.db` before upgrading any existing installation.
 | `GROQ_TPM_TOKENS` | `8000` | Groq free-tier per-minute limit used for chunk sizing. |
 | `GROQ_OUTPUT_TOKENS` | `1024` | Maximum Groq reply tokens. |
 
-`.env` is re-read on each analysis request. The Groq key is never logged.
+AI settings are re-read on each analysis request; SMTP settings are loaded at
+startup. API keys and SMTP passwords are never logged.
 
 ## Testing
 
@@ -168,22 +202,31 @@ python -m unittest discover -s tests -v
 
 The tests cover the provider pipeline, long-email chunking, reply safety,
 calendar services and APIs, schema migration, auth/session/CSRF behavior,
-per-user isolation, theme contracts, and frontend API wiring.
+password reset codes, per-user isolation, theme contracts, and frontend API
+wiring.
 
 ## Manual verification
 
-- Landing, login, registration, and assistant pages load in both themes.
-- Theme choice survives reload and is shared across pages.
+- Landing, login, registration, and assistant pages load in both themes; light
+  blue-glass is the default.
+- Theme choice survives reload and is shared across pages; storage failures
+  still leave the light default usable.
 - Registration signs in; logout requires POST and returns to landing.
 - Another account cannot read, edit, or delete someone else's events.
 - Calendar conflicts and suggestions use only the signed-in user's events.
 - Protected API calls without a session return `401`; bad CSRF returns `403`.
 - Existing unowned events remain in SQLite after migration but are not listed.
+- Forgot-password shows the same response for known and unknown email addresses.
+- A reset code is single use, expires after ten minutes, and locks after five
+  wrong attempts.
+- Without SMTP settings, the reset code appears in the server terminal.
 
 ## Current limitations
 
 - Analysis history is not stored; only calendar events are persisted.
-- The app does not send email.
+- The app never sends replies to emails; reset codes are the only outgoing mail.
+- Password resets do not terminate sessions that were already signed in.
+- Reset codes print to the server terminal unless SMTP is configured.
 - Free Groq tiers are rate-limited; Ollama provides the local fallback.
 - The development server and HTTP cookies are intended for local use, not
   production deployment without HTTPS and secure-cookie configuration.

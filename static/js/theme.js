@@ -4,7 +4,7 @@
   var toggle = document.getElementById("themeToggle");
 
   function currentTheme() {
-    return root.getAttribute("data-theme") === "light" ? "light" : "dark";
+    return root.getAttribute("data-theme") === "dark" ? "dark" : "light";
   }
 
   function updateToggle(theme) {

@@ -75,9 +75,32 @@ def _migration_002_users_and_event_ownership(connection):
     )
 
 
+def _migration_003_password_reset_codes(connection):
+    connection.execute(
+        """
+        CREATE TABLE IF NOT EXISTS password_reset_codes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            code_hash TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            consumed_at TEXT,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+        )
+        """
+    )
+    connection.execute(
+        """
+        CREATE INDEX IF NOT EXISTS idx_password_reset_codes_user_expires
+            ON password_reset_codes (user_id, expires_at)
+        """
+    )
+
+
 MIGRATIONS = [
     _migration_001_calendar_events,
     _migration_002_users_and_event_ownership,
+    _migration_003_password_reset_codes,
 ]
 
 

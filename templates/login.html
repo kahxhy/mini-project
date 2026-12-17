@@ -1,4 +1,5 @@
 {% extends "_auth_base.html" %}
+{% from "_password_toggle.html" import password_toggle %}
 {% block title %}Sign In — SmartMail AI{% endblock %}
 {% block eyebrow %}Welcome back{% endblock %}
 {% block heading %}Sign in to SmartMail{% endblock %}
@@ -16,7 +17,11 @@
 
   <div class="auth-field">
     <label for="password">Password</label>
-    <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required />
+    <div class="auth-password-control">
+      <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required />
+      {{ password_toggle("password", "password") }}
+    </div>
+    <a class="auth-inline-link" href="{{ url_for('forgot_password') }}">Forgot password?</a>
   </div>
 
   <button class="auth-submit" type="submit">Sign In</button>

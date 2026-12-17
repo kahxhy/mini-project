@@ -28,13 +28,14 @@ class ThemePersistenceTests(unittest.TestCase):
         self.assertNotIn("DOMContentLoaded", self.init_js)
         self.assertNotIn("defer", self.init_js)
 
-    def test_dark_is_the_default_and_light_is_explicit(self):
-        self.assertIn(':root {\n  color-scheme: dark;', self.theme_css)
-        self.assertIn('html[data-theme="light"]', self.theme_css)
+    def test_light_is_the_default_and_dark_is_explicit(self):
+        self.assertIn(':root {\n  color-scheme: light;', self.theme_css)
+        self.assertIn('html[data-theme="dark"]', self.theme_css)
+        self.assertIn('return root.getAttribute("data-theme") === "dark" ? "dark" : "light";', self.theme_js)
 
-    def test_storage_failures_fall_back_to_dark(self):
+    def test_storage_failures_fall_back_to_light(self):
         self.assertIn("catch (error)", self.init_js)
-        self.assertIn('theme = "dark"', self.init_js)
+        self.assertIn('theme = "light"', self.init_js)
         self.assertIn("catch (error)", self.theme_js)
 
     def test_shared_tokens_are_present(self):
@@ -54,7 +55,7 @@ class ThemePersistenceTests(unittest.TestCase):
     def test_theme_toggle_is_wired(self):
         toggle = read_file("templates", "_theme_toggle.html")
         self.assertIn('id="themeToggle"', toggle)
-        self.assertIn('aria-label="Switch to light mode"', toggle)
+        self.assertIn('aria-label="Switch to dark mode"', toggle)
         self.assertIn('theme-icon-sun', toggle)
         self.assertIn('theme-icon-moon', toggle)
         self.assertIn('addEventListener("click"', self.theme_js)

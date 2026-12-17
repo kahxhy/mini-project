@@ -98,6 +98,29 @@ class ReplyPromptTests(unittest.TestCase):
         self.assertNotIn('"has_conflict"', prompt)
         self.assertNotIn('"alternatives"', prompt)
 
+    def test_prompt_includes_trusted_account_holder_name(self):
+        prompt = app_module._reply_prompt(
+            "Can we meet?", free_section(), "Test Student"
+        )
+        self.assertIn(
+            "ACCOUNT HOLDER NAME (trusted, for the signature): Test Student",
+            prompt,
+        )
+
+    def test_prompt_marks_missing_account_holder_name(self):
+        prompt = app_module._reply_prompt("Can we meet?", free_section())
+        self.assertIn("ACCOUNT HOLDER NAME: unavailable", prompt)
+
+    def test_system_prompt_rejects_sender_names_and_invented_details(self):
+        self.assertIn(
+            "Never use a name from the original email",
+            app_module.REPLY_SYSTEM_PROMPT,
+        )
+        self.assertIn(
+            "Do not invent a title, team, company",
+            app_module.REPLY_SYSTEM_PROMPT,
+        )
+
 
 class ReplyOutputParsingTests(unittest.TestCase):
     def test_plain_json_object(self):
@@ -357,6 +380,92 @@ class FinalizeAiReplyTests(unittest.TestCase):
             "Best regards,\n[Your Name]"
         )
         self.assertEqual(app_module._finalize_ai_reply(raw, free_section()), raw)
+
+
+class SignaturePersonalizationTests(unittest.TestCase):
+    def test_signer_name_is_normalized_from_the_user_record(self):
+        self.assertEqual(
+            app_module._signer_name_from_user(
+                {"full_name": "  Test \n Student  "}
+            ),
+            "Test Student",
+        )
+        self.assertEqual(app_module._signer_name_from_user(None), "")
+        self.assertEqual(app_module._signer_name_from_user({"full_name": ""}), "")
+
+    def test_common_name_placeholders_use_the_authenticated_name(self):
+        placeholders = (
+            "[Your Name]",
+            "[your name]",
+            "[Your Full Name]",
+            "[Name]",
+            "<Your Name>",
+            "{Your Name}",
+        )
+        for placeholder in placeholders:
+            with self.subTest(placeholder=placeholder):
+                raw = (
+                    "Hello,\n\nThanks for reaching out.\n\n"
+                    f"Best regards,\n{placeholder}"
+                )
+                result = app_module._finalize_ai_reply(
+                    raw, free_section(), "Test Student"
+                )
+                self.assertTrue(result.endswith("Test Student"))
+                self.assertNotIn(placeholder, result)
+
+    def test_role_and_team_placeholders_are_preserved(self):
+        raw = (
+            "Hello,\n\nThanks for reaching out.\n\n"
+            "Best regards,\n[Your Name]\n[Your Role]\n[Your Team]"
+        )
+        result = app_module._finalize_ai_reply(raw, free_section(), "Test Student")
+        self.assertIn("Test Student\n[Your Role]\n[Your Team]", result)
+        self.assertNotIn("[Your Name]", result)
+
+    def test_name_is_inserted_after_an_existing_signoff(self):
+        raw = (
+            "Hello,\n\nThanks for reaching out.\n\n"
+            "Best regards,\n[Your Role]"
+        )
+        result = app_module._finalize_ai_reply(raw, free_section(), "Test Student")
+        self.assertIn("Best regards,\nTest Student\n[Your Role]", result)
+
+    def test_standard_signoff_is_added_when_none_exists(self):
+        result = app_module._finalize_ai_reply(
+            "Sounds good, see you then.", free_section(), "Test Student"
+        )
+        self.assertTrue(result.endswith("Best regards,\nTest Student"))
+
+    def test_existing_non_placeholder_signature_name_is_not_overridden(self):
+        raw = (
+            "Hello,\n\nThanks for reaching out.\n\n"
+            "Best regards,\nExisting Name"
+        )
+        result = app_module._finalize_ai_reply(raw, free_section(), "Test Student")
+        self.assertIn("Existing Name", result)
+        self.assertNotIn("Test Student", result)
+
+    def test_missing_name_does_not_create_a_fabricated_signature(self):
+        raw = (
+            "Hello,\n\nThanks for reaching out.\n\n"
+            "Best regards,\n[Your Name]"
+        )
+        self.assertEqual(
+            app_module._finalize_ai_reply(raw, free_section()), raw
+        )
+        self.assertEqual(
+            app_module._personalize_reply_signature(raw, ""), raw
+        )
+
+    def test_personalization_is_idempotent(self):
+        raw = (
+            "Hello,\n\nThanks for reaching out.\n\n"
+            "Best regards,\n[Your Name]"
+        )
+        once = app_module._personalize_reply_signature(raw, "Test Student")
+        twice = app_module._personalize_reply_signature(once, "Test Student")
+        self.assertEqual(once, twice)
 
 
 if __name__ == "__main__":

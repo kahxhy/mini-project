@@ -55,6 +55,16 @@
   <main class="content">
     <!-- Email Assistant (default) -->
     <section id="panelEmail" class="panel">
+      <header class="panel-head panel-head-compact">
+        <span class="level-tag">Level 1 &middot; Inbox workspace</span>
+        <h2 class="panel-title">Email Assistant</h2>
+        <p class="panel-subtitle">Analyze an email, review the summary, and edit the suggested reply before copying it.</p>
+        <ol class="page-steps" aria-label="Email assistant steps">
+          <li class="is-current"><span>1</span>Input &amp; analyze</li>
+          <li><span>2</span>Review summary</li>
+          <li><span>3</span>Edit &amp; copy reply</li>
+        </ol>
+      </header>
       <div class="email-layout">
         <article class="card">
           <h2 class="card-title">Email Analyzer</h2>
@@ -151,8 +161,14 @@
     <!-- Calendar -->
     <section id="panelCalendar" class="panel" hidden>
       <header class="panel-head">
+        <span class="level-tag">Level 2 &middot; Planning workspace</span>
         <h2 class="panel-title">Calendar Management</h2>
         <p class="panel-subtitle">Organize, review, and adjust your scheduled events, classes, and appointments.</p>
+        <ol class="page-steps" aria-label="Calendar steps">
+          <li class="is-current"><span>1</span>Set timezone</li>
+          <li><span>2</span>Filter schedule</li>
+          <li><span>3</span>Add or edit event</li>
+        </ol>
       </header>
 
       <div class="toolbar">
@@ -224,8 +240,14 @@
     <!-- Availability Checker -->
     <section id="panelAvailability" class="panel" hidden>
       <header class="panel-head">
+        <span class="level-tag">Level 3 &middot; Scheduling check</span>
         <h2 class="panel-title">Availability Checker</h2>
         <p class="panel-subtitle">Verify a proposed meeting time against your local SQLite calendar database for conflicts.</p>
+        <ol class="page-steps" aria-label="Availability check steps">
+          <li class="is-current"><span>1</span>Describe time slot</li>
+          <li><span>2</span>Detect conflicts</li>
+          <li><span>3</span>Pick an alternative</li>
+        </ol>
       </header>
 
       <div class="availability-layout">

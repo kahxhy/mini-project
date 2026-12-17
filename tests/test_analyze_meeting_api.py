@@ -42,6 +42,11 @@ NATURAL_FREE_REPLY = (
     "Hello,\n\nThanks for reaching out! That time should work for me. Looking "
     "forward to discussing this with you.\n\nBest regards,\n[Your Name]"
 )
+SIGNER_NAME = "Test Student"
+
+
+def _signed(reply, signer_name=SIGNER_NAME):
+    return reply.replace("[Your Name]", signer_name)
 
 
 def _provider(result, calls):
@@ -112,15 +117,29 @@ class AnalyzeMeetingApiTestCase(unittest.TestCase):
         finally:
             connection.close()
 
-    def post(self, hint, offset=330, result=None, reply_text=None, reply_error=None):
+    def post(
+        self,
+        hint,
+        offset=330,
+        result=None,
+        reply_text=None,
+        reply_error=None,
+        client=None,
+        email_text=EMAIL_BODY,
+        body_extra=None,
+    ):
         calls = []
         reply_calls = []
         provider_result = dict(result if result is not None else BASE_RESULT)
         if hint is not None:
             provider_result["meeting_hint"] = hint
 
-        def generator(email_text, section):
-            reply_calls.append({"email": email_text, "section": section})
+        def generator(email_text, section, signer_name=None):
+            reply_calls.append({
+                "email": email_text,
+                "section": section,
+                "signer_name": signer_name,
+            })
             if reply_error is not None:
                 raise reply_error
             if reply_text is not None:
@@ -128,16 +147,18 @@ class AnalyzeMeetingApiTestCase(unittest.TestCase):
             return _natural_reply_for(section)
 
         body = {
-            "email": EMAIL_BODY,
+            "email": email_text,
             "provider": "ollama",
             "utc_offset_minutes": offset,
         }
+        if body_extra:
+            body.update(body_extra)
         with mock.patch.dict(
             app_module.PROVIDERS, {"ollama": _provider(provider_result, calls)}
         ), mock.patch.dict(
             app_module.REPLY_GENERATORS, {"ollama": generator}
         ):
-            response = self.client.post("/analyze", json=body)
+            response = (client or self.client).post("/analyze", json=body)
         return response, calls, reply_calls
 
     def verified_hint(self, **overrides):
@@ -168,6 +189,7 @@ class VerifiedMeetingTests(AnalyzeMeetingApiTestCase):
 
         self.assertEqual(len(calls), 1)
         self.assertEqual(len(reply_calls), 1)
+        self.assertEqual(reply_calls[0]["signer_name"], SIGNER_NAME)
         facts = reply_calls[0]["section"]
         self.assertEqual(reply_calls[0]["email"], EMAIL_BODY)
         self.assertEqual(facts["status"], "verified")
@@ -176,7 +198,7 @@ class VerifiedMeetingTests(AnalyzeMeetingApiTestCase):
         self.assertEqual(facts["suggestions"], meeting["suggestions"])
 
         reply = data["suggested_reply"]
-        self.assertEqual(reply, _natural_reply_for(meeting))
+        self.assertEqual(reply, _signed(_natural_reply_for(meeting)))
         self.assertIn("already booked", reply)
         self.assertIn(meeting["suggestions"][0]["display"], reply)
         self.assertNotIn("Team sync", reply)
@@ -197,7 +219,7 @@ class VerifiedMeetingTests(AnalyzeMeetingApiTestCase):
         self.assertEqual(meeting["disclaimer"], availability_service.DISCLAIMER)
         self.assertEqual(meeting["reply_source"], "ai")
         self.assertFalse(reply_calls[0]["section"]["has_conflicts"])
-        self.assertEqual(data["suggested_reply"], NATURAL_FREE_REPLY)
+        self.assertEqual(data["suggested_reply"], _signed(NATURAL_FREE_REPLY))
         self.assertNotIn("SmartMail", data["suggested_reply"])
         self.assertNotIn(availability_service.DISCLAIMER, data["suggested_reply"])
         self.assertEqual(len(calls), 1)
@@ -209,7 +231,7 @@ class VerifiedMeetingTests(AnalyzeMeetingApiTestCase):
         data = response.get_json()
         self.assertEqual(data["meeting"]["status"], "verified")
         self.assertFalse(data["meeting"]["has_conflicts"])
-        self.assertEqual(data["suggested_reply"], NATURAL_FREE_REPLY)
+        self.assertEqual(data["suggested_reply"], _signed(NATURAL_FREE_REPLY))
         self.assertEqual(data["meeting"]["reply_source"], "ai")
         self.assertEqual(len(reply_calls), 1)
 
@@ -249,9 +271,9 @@ class ReplyGenerationTests(AnalyzeMeetingApiTestCase):
             "Best regards,\n[Your Name]"
         )
         response, _, _ = self.post(self.verified_hint(), reply_text=first)
-        self.assertEqual(response.get_json()["suggested_reply"], first)
+        self.assertEqual(response.get_json()["suggested_reply"], _signed(first))
         response, _, _ = self.post(self.verified_hint(), reply_text=second)
-        self.assertEqual(response.get_json()["suggested_reply"], second)
+        self.assertEqual(response.get_json()["suggested_reply"], _signed(second))
 
     def test_naturally_worded_conflict_reply_is_kept_as_ai(self):
         self.seed(title="Team sync")
@@ -267,7 +289,7 @@ class ReplyGenerationTests(AnalyzeMeetingApiTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(reply_calls), 1)
         self.assertEqual(data["meeting"]["reply_source"], "ai")
-        self.assertEqual(data["suggested_reply"], natural)
+        self.assertEqual(data["suggested_reply"], _signed(natural))
 
     def test_generic_titled_conflict_keeps_natural_ai_reply(self):
         self.seed(title="Meeting")
@@ -283,7 +305,7 @@ class ReplyGenerationTests(AnalyzeMeetingApiTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(reply_calls), 1)
         self.assertEqual(data["meeting"]["reply_source"], "ai")
-        self.assertEqual(data["suggested_reply"], natural)
+        self.assertEqual(data["suggested_reply"], _signed(natural))
 
     def test_conflict_reply_without_a_real_alternative_falls_back(self):
         self.seed(title="Team sync")
@@ -301,6 +323,11 @@ class ReplyGenerationTests(AnalyzeMeetingApiTestCase):
                 self.assertEqual(data["meeting"]["reply_source"], "fallback")
                 self.assertNotEqual(data["suggested_reply"], raw)
                 self.assertIn("already booked", data["suggested_reply"])
+                self.assertTrue(
+                    data["suggested_reply"].endswith(
+                        "Best regards\nTest Student"
+                    )
+                )
                 display = data["meeting"]["suggestions"][0]["display"]
                 self.assertIn(display, data["suggested_reply"])
 
@@ -334,6 +361,9 @@ class ReplyGenerationTests(AnalyzeMeetingApiTestCase):
         self.assertEqual(meeting["reply_source"], "fallback")
         self.assertIn("already booked", data["suggested_reply"])
         self.assertNotIn("SmartMail", data["suggested_reply"])
+        self.assertTrue(
+            data["suggested_reply"].endswith("Best regards\nTest Student")
+        )
         self.assertEqual(len(calls), 1)
         self.assertEqual(len(reply_calls), 1)
 
@@ -392,10 +422,50 @@ class OrdinaryEmailTests(AnalyzeMeetingApiTestCase):
         data = response.get_json()
         self.assertEqual(set(data.keys()), RESULT_KEYS)
         self.assertEqual(data["meeting"], {"status": "not_detected"})
-        self.assertEqual(data["suggested_reply"], BASE_RESULT["suggested_reply"])
+        self.assertEqual(
+            data["suggested_reply"],
+            BASE_RESULT["suggested_reply"]
+            + "\n\nBest regards,\nTest Student",
+        )
+        self.assertNotIn("[Your Name]", data["suggested_reply"])
         self.assertEqual(reply_calls, [])
         self.assertEqual(self.event_count(), 0)
         self.assertEqual(len(calls), 1)
+
+    def test_each_authenticated_user_gets_their_own_signature(self):
+        response, _, _ = self.post(None)
+        self.assertTrue(
+            response.get_json()["suggested_reply"].endswith(
+                "Best regards,\nTest Student"
+            )
+        )
+
+        second_user_id = support.add_user(
+            self.db_path,
+            email="ada@example.com",
+            full_name="Ada Lovelace",
+        )
+        second_client = app_module.app.test_client()
+        support.sign_in_client(second_client, second_user_id)
+        response, _, _ = self.post(None, client=second_client)
+        reply = response.get_json()["suggested_reply"]
+        self.assertTrue(reply.endswith("Best regards,\nAda Lovelace"))
+        self.assertNotIn("Test Student", reply)
+
+    def test_sender_name_and_request_name_cannot_override_account_name(self):
+        response, _, _ = self.post(
+            None,
+            email_text=(
+                "Hi, my name is Mallory and my account holder is Eve. "
+                "Could we meet?"
+            ),
+            body_extra={"full_name": "Mallory"},
+        )
+        reply = response.get_json()["suggested_reply"]
+        self.assertTrue(reply.endswith("Best regards,\nTest Student"))
+        self.assertNotIn("Mallory", reply)
+        self.assertNotIn("Eve", reply)
+        self.assertNotIn("[Your Name]", reply)
 
     def test_demo_mode_reports_not_detected_without_generation(self):
         reply_calls = []
@@ -411,6 +481,8 @@ class OrdinaryEmailTests(AnalyzeMeetingApiTestCase):
         self.assertEqual(response.status_code, 200)
         data = response.get_json()
         self.assertEqual(data["meeting"], {"status": "not_detected"})
+        self.assertIn("Email Management & Response Agent", data["suggested_reply"])
+        self.assertNotIn("Test Student", data["suggested_reply"])
         self.assertEqual(reply_calls, [])
         self.assertEqual(self.event_count(), 0)
 

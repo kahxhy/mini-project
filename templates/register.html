@@ -1,4 +1,5 @@
 {% extends "_auth_base.html" %}
+{% from "_password_toggle.html" import password_toggle %}
 {% block title %}Create Account — SmartMail AI{% endblock %}
 {% block eyebrow %}Get started{% endblock %}
 {% block heading %}Create your account{% endblock %}
@@ -21,12 +22,18 @@
 
   <div class="auth-field">
     <label for="password">Password</label>
-    <input id="password" name="password" type="password" autocomplete="new-password" placeholder="At least 8 characters" minlength="8" required />
+    <div class="auth-password-control">
+      <input id="password" name="password" type="password" autocomplete="new-password" placeholder="At least 8 characters" minlength="8" required />
+      {{ password_toggle("password", "password") }}
+    </div>
   </div>
 
   <div class="auth-field">
     <label for="confirm_password">Confirm password</label>
-    <input id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" placeholder="Re-enter your password" minlength="8" required />
+    <div class="auth-password-control">
+      <input id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" placeholder="Re-enter your password" minlength="8" required />
+      {{ password_toggle("confirm_password", "confirm password") }}
+    </div>
   </div>
 
   <button class="auth-submit" type="submit">Create Account</button>

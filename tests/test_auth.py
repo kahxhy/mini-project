@@ -77,9 +77,34 @@ class AuthTestCase(unittest.TestCase):
         self.assertIn(b'name="email"', login.data)
         self.assertIn(b'name="password"', login.data)
         self.assertIn(b'name="csrf_token"', login.data)
+        self.assertIn(b"Forgot password?", login.data)
+        self.assertIn(b"/forgot-password", login.data)
         self.assertEqual(register.status_code, 200)
         self.assertIn(b'name="full_name"', register.data)
         self.assertIn(b'name="confirm_password"', register.data)
+
+    def test_password_visibility_toggles_render_with_accessible_defaults(self):
+        login = self.client.get("/login").get_data(as_text=True)
+        register = self.client.get("/register").get_data(as_text=True)
+
+        self.assertEqual(login.count('data-password-toggle'), 1)
+        self.assertEqual(register.count('data-password-toggle'), 2)
+        self.assertEqual(login.count('type="password"'), 1)
+        self.assertEqual(register.count('type="password"'), 2)
+        self.assertIn(
+            'id="password" name="password" type="password"', login
+        )
+        self.assertIn(
+            'id="confirm_password" name="confirm_password" type="password"',
+            register,
+        )
+        self.assertIn('aria-controls="password"', login)
+        self.assertIn('aria-label="Show password"', login)
+        self.assertIn('aria-pressed="false"', login)
+        self.assertIn('aria-controls="confirm_password"', register)
+        self.assertIn('data-password-label="confirm password"', register)
+        self.assertIn('aria-label="Show confirm password"', register)
+        self.assertIn('aria-pressed="false"', register)
 
     def test_registration_creates_hashed_account_and_signs_in(self):
         response = self.register()

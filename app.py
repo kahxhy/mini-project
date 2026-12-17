@@ -40,6 +40,7 @@ import availability_service
 import auth_service
 import calendar_service
 import db as db_module
+import email_service
 import meeting_service
 
 load_dotenv()
@@ -875,7 +876,12 @@ REPLY_SYSTEM_PROMPT = (
     "Rules:\n"
     '- Respond with ONLY a JSON object: {"reply": "<the full reply email text>"}.\n'
     '- Start the reply with "Hello," on its own line and end with "Best regards," '
-    'followed by "[Your Name]" on the next line.\n'
+    "followed by the account holder's full name on the next line. The account "
+    "holder's name is supplied in the request; use it exactly.\n"
+    "- Never use a name from the original email as the account holder's name, "
+    "and never invent a name when the account holder's name is unavailable.\n"
+    "- If role or team signature placeholders are supplied, preserve them. Do "
+    "not invent a title, team, company, or other signature detail.\n"
     "- Write fresh, natural, professional wording that matches the sender's "
     "tone; vary vocabulary and sentence structure.\n"
     "- Never mention SmartMail, databases, internal calendar checks, or any "
@@ -933,6 +939,82 @@ _GENERIC_SINGLE_WORD_TITLES = frozenset(
     }
 )
 
+_SIGNATURE_NAME_PLACEHOLDER_RE = re.compile(
+    r"[\[<{]\s*(?:your\s*)?(?:full\s*)?name\s*[\]>}]",
+    re.IGNORECASE,
+)
+_SIGNOFF_LINE_RE = re.compile(
+    r"^(?:(?:best|kind|warm|with\s+best)\s+regards"
+    r"|sincerely|yours\s+sincerely|regards|best|all\s+the\s+best"
+    r"|thanks|thank\s+you)[,.!]?$",
+    re.IGNORECASE,
+)
+_SIGNOFF_WITH_CONTENT_RE = re.compile(
+    r"^(?:(?:best|kind|warm|with\s+best)\s+regards"
+    r"|sincerely|yours\s+sincerely|regards|best|all\s+the\s+best"
+    r"|thanks|thank\s+you)\s*[,:\-]\s*\S",
+    re.IGNORECASE,
+)
+_SIGNATURE_DETAIL_PLACEHOLDER_RE = re.compile(r"^\s*[\[<{][^\]>}]+\s*[\]>}]\s*$")
+
+
+def _normalize_signer_name(value):
+    if not isinstance(value, str):
+        return ""
+    value = re.sub(r"[\x00-\x1f\x7f]+", " ", value)
+    return re.sub(r"\s+", " ", value).strip()
+
+
+def _signer_name_from_user(user):
+    if not isinstance(user, dict):
+        return ""
+    return _normalize_signer_name(user.get("full_name"))
+
+
+def _text_contains_name(text, signer_name):
+    if not text or not signer_name:
+        return False
+    pattern = r"(?<!\w)" + re.escape(signer_name) + r"(?!\w)"
+    return re.search(pattern, text, re.IGNORECASE) is not None
+
+
+def _personalize_reply_signature(reply, signer_name):
+    """Use the authenticated account holder's name in a reply signature."""
+    if not isinstance(reply, str) or not reply.strip():
+        return reply
+
+    signer_name = _normalize_signer_name(signer_name)
+    if not signer_name:
+        return reply
+
+    reply = _SIGNATURE_NAME_PLACEHOLDER_RE.sub(lambda _match: signer_name, reply)
+    lines = reply.splitlines()
+
+    signoff_index = None
+    for index, line in enumerate(lines):
+        if _SIGNOFF_LINE_RE.match(line.strip()):
+            signoff_index = index
+
+    if signoff_index is not None:
+        following = [
+            line.strip() for line in lines[signoff_index + 1:] if line.strip()
+        ]
+        if any(_text_contains_name(line, signer_name) for line in following):
+            return reply
+        if following and not all(
+            _SIGNATURE_DETAIL_PLACEHOLDER_RE.match(line) for line in following
+        ):
+            return reply
+        lines.insert(signoff_index + 1, signer_name)
+        return "\n".join(lines)
+
+    nonempty = [line.strip() for line in lines if line.strip()]
+    if any(_text_contains_name(line, signer_name) for line in nonempty[-4:]):
+        return reply
+    if any(_SIGNOFF_WITH_CONTENT_RE.match(line.strip()) for line in lines):
+        return reply
+    return reply.rstrip() + "\n\nBest regards,\n" + signer_name
+
 
 def _conflict_title_disclosed(title, collapsed_reply):
     """True only when the reply discloses a distinctive event title.
@@ -955,7 +1037,7 @@ def _conflict_title_disclosed(title, collapsed_reply):
     return re.search(pattern, collapsed_reply) is not None
 
 
-def _reply_prompt(email_text, section):
+def _reply_prompt(email_text, section, signer_name=None):
     excerpt = email_text
     if len(excerpt) > REPLY_EMAIL_EXCERPT_CHARS:
         excerpt = excerpt[:REPLY_EMAIL_EXCERPT_CHARS] + "\n[email truncated]"
@@ -977,8 +1059,15 @@ def _reply_prompt(email_text, section):
         facts["detail"] = section.get("reason")
         facts["partial_details"] = section.get("partial")
 
+    name = _normalize_signer_name(signer_name)
+    identity = (
+        "ACCOUNT HOLDER NAME (trusted, for the signature): " + name + "\n\n"
+        if name
+        else "ACCOUNT HOLDER NAME: unavailable; do not invent one.\n\n"
+    )
     return (
-        "ORIGINAL EMAIL:\n" + excerpt + "\n\n"
+        identity
+        + "ORIGINAL EMAIL:\n" + excerpt + "\n\n"
         "VERIFIED SCHEDULING FACTS (JSON):\n" + json.dumps(facts, indent=2)
     )
 
@@ -1003,7 +1092,7 @@ def _parse_reply_output(raw):
     raise ProviderOutputError("missing reply text in model output", stage="validation")
 
 
-def _reply_with_groq(email_text, section):
+def _reply_with_groq(email_text, section, signer_name=None):
     if not GROQ_API_KEY:
         raise ProviderConfigError("configuration missing - GROQ_API_KEY is empty in .env")
 
@@ -1012,7 +1101,7 @@ def _reply_with_groq(email_text, section):
         client,
         [
             {"role": "system", "content": REPLY_SYSTEM_PROMPT},
-            {"role": "user", "content": _reply_prompt(email_text, section)},
+            {"role": "user", "content": _reply_prompt(email_text, section, signer_name)},
         ],
         GROQ_OUTPUT_TOKENS,
         "reply generation",
@@ -1020,11 +1109,11 @@ def _reply_with_groq(email_text, section):
     return _parse_reply_output(raw)
 
 
-def _reply_with_ollama(email_text, section):
+def _reply_with_ollama(email_text, section, signer_name=None):
     response = _ollama_chat(
         [
             {"role": "system", "content": REPLY_SYSTEM_PROMPT},
-            {"role": "user", "content": _reply_prompt(email_text, section)},
+            {"role": "user", "content": _reply_prompt(email_text, section, signer_name)},
         ],
         OUTPUT_TOKEN_RESERVE,
         OLLAMA_TIMEOUT_SECONDS,
@@ -1218,7 +1307,7 @@ def _allowed_time_facts(section):
     return allowed_ranges, allowed_times, allowed_dates, suggestion_ranges, suggestion_times
 
 
-def _finalize_ai_reply(raw, section):
+def _finalize_ai_reply(raw, section, signer_name=None):
     """Validate and normalize an AI-generated reply. Returns the reply text
     ready for display, or None when it must not be used (the caller then
     keeps the deterministic fallback)."""
@@ -1269,6 +1358,10 @@ def _finalize_ai_reply(raw, section):
 
     if not reply.startswith("Hello,"):
         reply = "Hello,\n\n" + reply
+
+    signer_name = _normalize_signer_name(signer_name)
+    if signer_name:
+        return _personalize_reply_signature(reply, signer_name)
     if "[Your Name]" not in reply:
         if "Best regards" in reply:
             reply = reply.rstrip() + "\n[Your Name]"
@@ -1481,6 +1574,17 @@ def inject_auth_context():
     }
 
 
+RESET_EMAIL_SESSION_KEY = "_password_reset_email"
+
+
+def _mask_email(email):
+    email = str(email or "")
+    local, separator, domain = email.partition("@")
+    if not separator or not local:
+        return email
+    return f"{local[:2]}{'*' * max(1, len(local) - 2)}@{domain}"
+
+
 @app.route("/login", methods=["GET", "POST"])
 @csrf_protect
 def login():
@@ -1546,6 +1650,90 @@ def register():
     return render_template("register.html", full_name="", email="", next_url=next_url)
 
 
+@app.route("/forgot-password", methods=["GET", "POST"])
+@csrf_protect
+def forgot_password():
+    if g.get("user") is not None:
+        return redirect(url_for("assistant"))
+
+    email = ""
+    if request.method == "POST":
+        email = request.form.get("email", "")
+        normalized_email = auth_service.normalize_email(email)
+        result = auth_service.request_password_reset(
+            normalized_email, db_path=_calendar_db_path()
+        )
+
+        session[RESET_EMAIL_SESSION_KEY] = normalized_email
+        if result is None or result["status"] == "cooldown":
+            flash(
+                "If that email is registered, a reset code has been sent.",
+                "success",
+            )
+            return redirect(url_for("reset_password"))
+
+        delivered = email_service.send_password_reset_code(
+            result["user"]["email"],
+            result["code"],
+            auth_service.RESET_CODE_TTL_MINUTES,
+        )
+        session[RESET_EMAIL_SESSION_KEY] = result["user"]["email"]
+        if not delivered:
+            flash(
+                "We could not deliver the reset code right now. Please try again.",
+                "error",
+            )
+        else:
+            flash(
+                "If that email is registered, a reset code has been sent.",
+                "success",
+            )
+        return redirect(url_for("reset_password"))
+
+    return render_template("forgot_password.html", email=email)
+
+
+@app.route("/reset-password", methods=["GET", "POST"])
+@csrf_protect
+def reset_password():
+    if g.get("user") is not None:
+        return redirect(url_for("assistant"))
+
+    email = session.get(RESET_EMAIL_SESSION_KEY)
+    if not email:
+        return redirect(url_for("forgot_password"))
+
+    if request.method == "POST":
+        code = request.form.get("code", "")
+        try:
+            auth_service.reset_password_with_code(
+                email,
+                code,
+                request.form.get("password", ""),
+                request.form.get("confirm_password", ""),
+                db_path=_calendar_db_path(),
+            )
+        except auth_service.AuthError as exc:
+            flash(str(exc), "error")
+            return render_template(
+                "reset_password.html",
+                email=email,
+                masked_email=_mask_email(email),
+                code=code,
+            ), 400
+
+        session.clear()
+        flash("Your password has been updated. Please sign in.", "success")
+        return redirect(url_for("login"))
+
+    return render_template(
+        "reset_password.html",
+        email=email,
+        masked_email=_mask_email(email),
+        code="",
+    )
+
+
 @app.route("/logout", methods=["POST"])
 @login_required
 @csrf_protect
@@ -1603,6 +1791,7 @@ def analyze():
         result["meeting"] = {"status": meeting_service.STATUS_NOT_DETECTED}
         return jsonify(result)
 
+    signer_name = _signer_name_from_user(g.user)
     section, fallback_reply = meeting_service.evaluate(
         meeting_hint,
         utc_offset_minutes=data.get("utc_offset_minutes"),
@@ -1612,14 +1801,17 @@ def analyze():
     result["meeting"] = section
 
     if section["status"] == meeting_service.STATUS_NOT_DETECTED:
+        result["suggested_reply"] = _personalize_reply_signature(
+            result.get("suggested_reply"), signer_name
+        )
         return jsonify(result)
 
     generated_reply = None
     generator = REPLY_GENERATORS.get(result.get("provider"))
     if generator is not None:
         try:
-            raw_reply = generator(email_text, section)
-            generated_reply = _finalize_ai_reply(raw_reply, section)
+            raw_reply = generator(email_text, section, signer_name)
+            generated_reply = _finalize_ai_reply(raw_reply, section, signer_name)
         except Exception as exc:
             app.logger.warning(
                 "Reply generation with '%s' failed: %s",
@@ -1632,7 +1824,9 @@ def analyze():
         result["suggested_reply"] = generated_reply
         section["reply_source"] = "ai"
     else:
-        result["suggested_reply"] = fallback_reply
+        result["suggested_reply"] = _personalize_reply_signature(
+            fallback_reply, signer_name
+        )
         section["reply_source"] = "fallback"
     return jsonify(result)
 

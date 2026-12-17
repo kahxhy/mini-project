@@ -248,6 +248,7 @@ class OfflineGuardTests(unittest.TestCase):
             "static/css/style.css",
             "static/js/script.js",
             "static/js/app.js",
+            "static/js/password-toggle.js",
         ):
             content = read_project_file(path)
             for forbidden in (

@@ -44,9 +44,9 @@ class InitTests(DatabaseTestCase):
         db_module.init_db(nested_path)
         self.assertTrue(os.path.exists(nested_path))
 
-    def test_user_version_is_two_after_init(self):
+    def test_user_version_is_three_after_init(self):
         version = db_module.init_db(self.db_path)
-        self.assertEqual(version, 2)
+        self.assertEqual(version, 3)
 
     def test_repeated_init_is_safe_and_keeps_data(self):
         db_module.init_db(self.db_path)
@@ -62,7 +62,7 @@ class InitTests(DatabaseTestCase):
             connection.close()
 
         version = db_module.init_db(self.db_path)
-        self.assertEqual(version, 2)
+        self.assertEqual(version, 3)
 
         connection = db_module.get_connection(self.db_path)
         try:
@@ -114,7 +114,7 @@ class InitTests(DatabaseTestCase):
         finally:
             connection.close()
 
-        self.assertEqual(db_module.init_db(self.db_path), 2)
+        self.assertEqual(db_module.init_db(self.db_path), 3)
         connection = db_module.get_connection(self.db_path)
         try:
             row = connection.execute(
@@ -123,6 +123,43 @@ class InitTests(DatabaseTestCase):
         finally:
             connection.close()
         self.assertIsNone(row["user_id"])
+
+    def test_password_reset_codes_table_exists(self):
+        db_module.init_db(self.db_path)
+        connection = db_module.get_connection(self.db_path)
+        try:
+            columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(password_reset_codes)"
+                )
+            }
+        finally:
+            connection.close()
+        self.assertEqual(
+            columns,
+            {
+                "id",
+                "user_id",
+                "code_hash",
+                "expires_at",
+                "attempts",
+                "consumed_at",
+                "created_at",
+            },
+        )
+
+    def test_password_reset_codes_index_exists(self):
+        db_module.init_db(self.db_path)
+        connection = db_module.get_connection(self.db_path)
+        try:
+            rows = connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'index' "
+                "AND name = 'idx_password_reset_codes_user_expires'"
+            ).fetchall()
+        finally:
+            connection.close()
+        self.assertEqual(len(rows), 1)
 
     def test_start_end_index_exists(self):
         db_module.init_db(self.db_path)
